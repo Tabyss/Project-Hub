@@ -8,7 +8,6 @@ import { useWorkspaceStore } from "../../../store/workspaceStore";
 import {
     DsButton,
     DsInput,
-    DsStatCard,
 } from "../../DesignSystem/DesignSystemPage";
 import type { Note } from "../../../types";
 import NoteCard from "./NoteCard";

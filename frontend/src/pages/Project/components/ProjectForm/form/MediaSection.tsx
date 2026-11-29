@@ -1,4 +1,5 @@
-import { Loader2, UploadCloud, X, Plus } from "lucide-react";
+import { useState, type DragEvent } from "react";
+import { Loader2, UploadCloud, X, Plus, Link2 } from "lucide-react";
 import { useMedia } from "../../../../../hooks/queries/useMedia";
 import type { Project } from "../../../../../types";
 
@@ -16,25 +17,44 @@ export default function MediaSection({
 }: MediaSectionProps) {
     const { isUploading, coverInputRef, galleryInputRef, uploadSingleImage } =
         useMedia();
+    const [isDraggingCover, setIsDraggingCover] = useState(false);
+
+    const processCoverFile = async (file?: File) => {
+        if (!file || !file.type.startsWith("image/")) return;
+        const url = await uploadSingleImage(file);
+        if (url) updateField("cover_img", url);
+    };
 
     const handleCoverUpload = async (
         e: React.ChangeEvent<HTMLInputElement>,
     ) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const url = await uploadSingleImage(file);
-        if (url) updateField("cover_img", url);
+        await processCoverFile(e.target.files?.[0]);
         e.target.value = "";
+    };
+
+    const handleCoverDrop = async (e: DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        setIsDraggingCover(false);
+        await processCoverFile(e.dataTransfer.files?.[0]);
     };
 
     const handleGalleryUpload = async (
         e: React.ChangeEvent<HTMLInputElement>,
     ) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const url = await uploadSingleImage(file);
-        if (url) {
-            updateField("media_urls", [...(formData.media_urls || []), url]);
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+
+        const uploadedUrls: string[] = [];
+        for (const file of files) {
+            const url = await uploadSingleImage(file);
+            if (url) uploadedUrls.push(url);
+        }
+
+        if (uploadedUrls.length > 0) {
+            updateField("media_urls", [
+                ...(formData.media_urls || []),
+                ...uploadedUrls,
+            ]);
         }
         e.target.value = "";
     };
@@ -51,11 +71,11 @@ export default function MediaSection({
     return (
         <section className="bg-surface p-6 rounded-[24px] border border-line">
             <h2 className="text-base font-bold text-ink mb-6 pb-3 border-b border-line">
-                2. Media & Links
+                Media & Links
             </h2>
 
             <div className="space-y-5">
-                {/* Cover Image */}
+                {/* Cover Image with Drag & Drop */}
                 <div>
                     <label className="block text-xs font-semibold text-ink mb-2">
                         Cover Image
@@ -78,7 +98,17 @@ export default function MediaSection({
                     ) : (
                         <div
                             onClick={() => coverInputRef.current?.click()}
-                            className="w-full h-36 border-2 border-dashed border-line rounded-xl flex flex-col items-center justify-center text-ink-muted cursor-pointer hover:bg-canvas hover:border-coral hover:text-coral transition-colors"
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                setIsDraggingCover(true);
+                            }}
+                            onDragLeave={() => setIsDraggingCover(false)}
+                            onDrop={handleCoverDrop}
+                            className={`w-full h-36 border-2 border-dashed rounded-xl flex flex-col items-center justify-center cursor-pointer transition-all ${
+                                isDraggingCover
+                                    ? "border-coral bg-coral/10 text-coral scale-[1.01]"
+                                    : "border-line text-ink-muted hover:bg-canvas hover:border-coral hover:text-coral"
+                            }`}
                         >
                             {isUploading ? (
                                 <Loader2
@@ -91,7 +121,10 @@ export default function MediaSection({
                             <span className="text-xs font-medium">
                                 {isUploading
                                     ? "Uploading..."
-                                    : "Click to upload cover"}
+                                    : "Drop image here or click to browse"}
+                            </span>
+                            <span className="text-[10px] text-ink-muted mt-0.5">
+                                PNG, JPG, WEBP (16:9 recommended)
                             </span>
                             <input
                                 type="file"
@@ -104,11 +137,16 @@ export default function MediaSection({
                     )}
                 </div>
 
-                {/* Gallery */}
+                {/* Multi-Upload Gallery */}
                 <div>
-                    <label className="block text-xs font-semibold text-ink mb-2">
-                        Screenshots / Media
-                    </label>
+                    <div className="flex justify-between items-center mb-2">
+                        <label className="text-xs font-semibold text-ink">
+                            Gallery Screenshots
+                        </label>
+                        <span className="text-[11px] text-ink-muted">
+                            {(formData.media_urls || []).length} uploaded
+                        </span>
+                    </div>
                     <div className="grid grid-cols-3 gap-2.5">
                         {formData.media_urls?.map((url, idx) => (
                             <div
@@ -136,10 +174,11 @@ export default function MediaSection({
                         >
                             <Plus size={18} />
                             <span className="text-[11px] font-medium mt-1">
-                                Add
+                                Add Files
                             </span>
                             <input
                                 type="file"
+                                multiple
                                 ref={galleryInputRef}
                                 onChange={handleGalleryUpload}
                                 accept="image/png, image/jpeg, image/webp"
@@ -150,9 +189,13 @@ export default function MediaSection({
                 </div>
 
                 {/* Links */}
-                <div className="space-y-3 pt-2 border-t border-line">
+                <div className="space-y-3 pt-3 border-t border-line">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                        <Link2 size={14} className="text-coral" />
+                        External Links
+                    </div>
                     <div>
-                        <label className="block text-xs font-semibold text-ink mb-1">
+                        <label className="block text-[11px] font-medium text-ink-muted mb-1">
                             Repository URL
                         </label>
                         <input
@@ -166,7 +209,7 @@ export default function MediaSection({
                         />
                     </div>
                     <div>
-                        <label className="block text-xs font-semibold text-ink mb-1">
+                        <label className="block text-[11px] font-medium text-ink-muted mb-1">
                             Live Demo URL
                         </label>
                         <input
