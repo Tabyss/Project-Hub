@@ -3,10 +3,12 @@ import {
     FolderKanban,
     StickyNote,
     Bookmark,
+    CalendarDays,
     Palette,
     SlidersHorizontal,
     Folder,
     Tag,
+    Calendar,
     type LucideIcon,
 } from "lucide-react";
 
@@ -17,10 +19,12 @@ import DesignSystemPage from "../pages/DesignSystem/DesignSystemPage";
 import ProjectSidebarPanel from "../modules/projects/ProjectSidebarPanel";
 import NoteSidebarPanel from "../modules/notes/NoteSidebarPanel";
 import BookmarkSidebarPanel from "../modules/bookmarks/BookmarkSidebarPanel";
+import ScheduleSidebarPanel from "../modules/schedule/ScheduleSidebarPanel";
 import type { WorkspaceState } from "../store/workspaceStore";
 import ProjectPage from "../pages/Project/ProjectPage";
 import ProjectDetailPage from "../pages/Project/components/ProjectDetail/ProjectDetailPage";
 import ProjectFormPage from "../pages/Project/components/ProjectForm/ProjectFormPage";
+import SchedulePage from "../pages/Schedule/SchedulePage";
 
 export interface SubRouteConfig {
     path: string;
@@ -33,11 +37,11 @@ export interface ModuleConfig {
     path: string;
     icon: LucideIcon;
     element: ComponentType;
-    subRoutes?: SubRouteConfig[]; // Rute turunan otomatis didaftarkan di App.tsx
+    subRoutes?: SubRouteConfig[];
     shortcut?: {
         label: string;
         actionType: "route" | "modal";
-        target: string;
+        target: string | NonNullable<WorkspaceState["activeQuickModal"]>;
     };
     sidebar?: {
         title: string;
@@ -76,6 +80,29 @@ export const APP_MODULES: ModuleConfig[] = [
                     s.projectFilters.tool ||
                     s.projectFilters.visibility ||
                     s.projectFilters.is_favorite,
+                ),
+        },
+    },
+    {
+        id: "schedule",
+        label: "Schedule",
+        path: "/schedule",
+        icon: CalendarDays,
+        element: SchedulePage,
+        shortcut: {
+            label: "Create Task",
+            actionType: "modal",
+            target: "create-task",
+        },
+        sidebar: {
+            title: "Schedule & Tasks",
+            mobileButtonLabel: "Calendar",
+            mobileButtonIcon: Calendar,
+            component: ScheduleSidebarPanel,
+            hasActiveFilter: (s) =>
+                Boolean(
+                    s.scheduleFilters?.categoryId ||
+                    s.scheduleFilters?.status,
                 ),
         },
     },
@@ -123,14 +150,11 @@ export const APP_MODULES: ModuleConfig[] = [
         path: "/design-system",
         icon: Palette,
         element: DesignSystemPage,
-        // Tidak punya `sidebar` -> SecondarySidebar otomatis tidak dirender di halaman ini
     },
 ];
 
-// Batas maksimal menu utama di top bar & bottom bar (sisanya otomatis masuk dropdown/sheet)
-export const PRIMARY_NAV_LIMIT = 3;
+export const PRIMARY_NAV_LIMIT = 4;
 
-// Helper terpusat untuk mencocokkan modul aktif berdasarkan pathname saat ini
 export function getActiveModule(pathname: string): ModuleConfig | undefined {
     return APP_MODULES.find((mod) => {
         if (mod.path === "/") {

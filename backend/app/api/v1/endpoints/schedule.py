@@ -1,0 +1,230 @@
+from datetime import datetime
+from typing import List, Optional
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy.orm import selectinload
+
+from app.core.database import get_db
+from app.api.deps import get_current_user
+from app.models.user import User
+from app.models.schedule import ScheduleCategory, ScheduleTask, TaskSubtask, TaskStatusEnum
+from app.schemas.schedule import (
+    CategoryCreate,
+    CategoryUpdate,
+    CategoryResponse,
+    TaskCreate,
+    TaskUpdate,
+    TaskResponse,
+    TaskStatsResponse,
+)
+
+router = APIRouter()
+
+
+# ================= CATEGORIES =================
+@router.get("/categories", response_model=List[CategoryResponse])
+async def list_categories(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(ScheduleCategory)
+        .where(ScheduleCategory.user_id == current_user.id)
+        .order_by(ScheduleCategory.created_at.asc())
+    )
+    return result.scalars().all()
+
+
+@router.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
+async def create_category(
+    payload: CategoryCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    cat = ScheduleCategory(**payload.model_dump(), user_id=current_user.id)
+    db.add(cat)
+    await db.commit()
+    await db.refresh(cat)
+    return cat
+
+
+@router.put("/categories/{category_id}", response_model=CategoryResponse)
+async def update_category(
+    category_id: UUID,
+    payload: CategoryUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(ScheduleCategory).where(
+            ScheduleCategory.id == category_id,
+            ScheduleCategory.user_id == current_user.id,
+        )
+    )
+    cat = result.scalar_one_or_none()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found")
+
+    for k, v in payload.model_dump(exclude_unset=True).items():
+        setattr(cat, k, v)
+
+    await db.commit()
+    await db.refresh(cat)
+    return cat
+
+
+# ================= STATS & TASKS =================
+@router.get("/stats", response_model=TaskStatsResponse)
+async def get_task_stats(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(ScheduleTask.status).where(ScheduleTask.user_id == current_user.id)
+    )
+    statuses = result.scalars().all()
+
+    return TaskStatsResponse(
+        total=len(statuses),
+        todo=sum(1 for s in statuses if s == TaskStatusEnum.todo),
+        in_progress=sum(1 for s in statuses if s == TaskStatusEnum.in_progress),
+        completed=sum(1 for s in statuses if s == TaskStatusEnum.completed),
+    )
+
+
+@router.get("/tasks", response_model=List[TaskResponse])
+async def list_tasks(
+    start_date: Optional[datetime] = Query(None),
+    end_date: Optional[datetime] = Query(None),
+    category_id: Optional[UUID] = Query(None),
+    status_filter: Optional[TaskStatusEnum] = Query(None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    query = (
+        select(ScheduleTask)
+        .options(
+            selectinload(ScheduleTask.category),
+            selectinload(ScheduleTask.subtasks),
+        )
+        .where(ScheduleTask.user_id == current_user.id)
+    )
+
+    if start_date:
+        query = query.where(ScheduleTask.end_time >= start_date)
+    if end_date:
+        query = query.where(ScheduleTask.start_time <= end_date)
+    if category_id:
+        query = query.where(ScheduleTask.category_id == category_id)
+    if status_filter:
+        query = query.where(ScheduleTask.status == status_filter)
+
+    query = query.order_by(ScheduleTask.start_time.asc())
+    result = await db.execute(query)
+    return result.scalars().all()
+
+
+@router.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
+async def create_task(
+    payload: TaskCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = payload.model_dump(exclude={"subtasks"})
+    task = ScheduleTask(**data, user_id=current_user.id)
+    for sub in payload.subtasks:
+        task.subtasks.append(TaskSubtask(**sub.model_dump()))
+
+    db.add(task)
+    await db.commit()
+
+    # Reload dengan relasi agar response lengkap
+    result = await db.execute(
+        select(ScheduleTask)
+        .options(selectinload(ScheduleTask.category), selectinload(ScheduleTask.subtasks))
+        .where(ScheduleTask.id == task.id)
+    )
+    return result.scalar_one()
+
+
+@router.put("/tasks/{task_id}", response_model=TaskResponse)
+async def update_task(
+    task_id: UUID,
+    payload: TaskUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(ScheduleTask)
+        .options(selectinload(ScheduleTask.category), selectinload(ScheduleTask.subtasks))
+        .where(ScheduleTask.id == task_id, ScheduleTask.user_id == current_user.id)
+    )
+    task = result.scalar_one_or_none()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    update_data = payload.model_dump(exclude_unset=True, exclude={"subtasks"})
+    for k, v in update_data.items():
+        setattr(task, k, v)
+
+    if payload.subtasks is not None:
+        task.subtasks.clear()
+        for sub in payload.subtasks:
+            task.subtasks.append(TaskSubtask(**sub.model_dump()))
+
+    await db.commit()
+
+    refreshed = await db.execute(
+        select(ScheduleTask)
+        .options(selectinload(ScheduleTask.category), selectinload(ScheduleTask.subtasks))
+        .where(ScheduleTask.id == task.id)
+    )
+    return refreshed.scalar_one()
+
+
+@router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_task(
+    task_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(ScheduleTask).where(
+            ScheduleTask.id == task_id, ScheduleTask.user_id == current_user.id
+        )
+    )
+    task = result.scalar_one_or_none()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    await db.delete(task)
+    await db.commit()
+    return None
+
+
+@router.patch("/subtasks/{subtask_id}/toggle", response_model=TaskResponse)
+async def toggle_subtask(
+    subtask_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(TaskSubtask)
+        .join(ScheduleTask)
+        .where(TaskSubtask.id == subtask_id, ScheduleTask.user_id == current_user.id)
+    )
+    sub = result.scalar_one_or_none()
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subtask not found")
+
+    sub.is_completed = not sub.is_completed
+    await db.commit()
+
+    task_res = await db.execute(
+        select(ScheduleTask)
+        .options(selectinload(ScheduleTask.category), selectinload(ScheduleTask.subtasks))
+        .where(ScheduleTask.id == sub.task_id)
+    )
+    return task_res.scalar_one()

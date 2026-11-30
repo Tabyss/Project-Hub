@@ -8,7 +8,10 @@ import {
     getActiveModule,
     type ModuleConfig,
 } from "../config/modules";
-import { useWorkspaceStore } from "../store/workspaceStore";
+import {
+    useWorkspaceStore,
+    type WorkspaceState,
+} from "../store/workspaceStore";
 import SecondarySidebar from "./SecondarySidebar";
 import {
     LogOut,
@@ -77,7 +80,9 @@ const Header = ({ children }: { children?: React.ReactNode }) => {
             if (!isModuleActive(item)) {
                 navigate(item.path);
             }
-            triggerQuickModal(item.shortcut.target as any);
+            triggerQuickModal(
+                item.shortcut.target as WorkspaceState["activeQuickModal"],
+            );
         }
         setIsDesktopMoreOpen(false);
         setIsMobileAllMenuOpen(false);
@@ -128,7 +133,7 @@ const Header = ({ children }: { children?: React.ReactNode }) => {
                     )}
                 </div>
 
-                {/* Center (Desktop): Max 3 Menu Pills + Hover Shortcut + Dropdown */}
+                {/* Center (Desktop): Menu Pills + Hover Shortcut + Dropdown */}
                 <nav className="hidden md:flex items-center gap-1.5 bg-canvas/85 backdrop-blur-xs p-1.5 rounded-full border border-line/80 shadow-2xs">
                     {primaryItems.map((item) => {
                         const Icon = item.icon;

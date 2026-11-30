@@ -7,6 +7,12 @@ export interface ProjectFilterState {
   is_favorite: string;
 }
 
+export interface ScheduleFilterState {
+  selectedDate: string;
+  categoryId: string;
+  status: string;
+}
+
 export interface WorkspaceState {
   // Project Filters
   projectFilters: ProjectFilterState;
@@ -15,6 +21,11 @@ export interface WorkspaceState {
     value: ProjectFilterState[K]
   ) => void;
   resetProjectFilters: () => void;
+
+  // Schedule Filters
+  scheduleFilters: ScheduleFilterState;
+  setScheduleFilters: (filters: Partial<ScheduleFilterState>) => void;
+  resetScheduleFilters: () => void;
 
   // Bookmark Filters & Categories
   selectedBookmarkCategoryId: string;
@@ -28,7 +39,9 @@ export interface WorkspaceState {
     | "create-note"
     | "create-folder"
     | "create-bookmark"
-    | "create-bookmark-category";
+    | "create-bookmark-category"
+    | "create-task"
+    | "create-schedule-category";
   triggerQuickModal: (modal: WorkspaceState["activeQuickModal"]) => void;
 
   // Mobile Secondary Sidebar Drawer State
@@ -43,6 +56,12 @@ const DEFAULT_PROJECT_FILTERS: ProjectFilterState = {
   is_favorite: "",
 };
 
+const getDefaultScheduleFilters = (): ScheduleFilterState => ({
+  selectedDate: new Date().toISOString(),
+  categoryId: "",
+  status: "",
+});
+
 export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   projectFilters: DEFAULT_PROJECT_FILTERS,
   setProjectFilter: (key, value) =>
@@ -50,6 +69,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       projectFilters: { ...state.projectFilters, [key]: value },
     })),
   resetProjectFilters: () => set({ projectFilters: DEFAULT_PROJECT_FILTERS }),
+
+  scheduleFilters: getDefaultScheduleFilters(),
+  setScheduleFilters: (filters) =>
+    set((state) => ({
+      scheduleFilters: { ...state.scheduleFilters, ...filters },
+    })),
+  resetScheduleFilters: () =>
+    set({ scheduleFilters: getDefaultScheduleFilters() }),
 
   selectedBookmarkCategoryId: "",
   selectedBookmarkType: "",
