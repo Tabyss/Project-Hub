@@ -49,8 +49,10 @@ class ScheduleTask(Base):
 
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[TaskStatusEnum] = mapped_column(
-        SQLEnum(TaskStatusEnum), default=TaskStatusEnum.todo, nullable=False
+    status: Mapped[TaskStatus] = mapped_column(
+        SQLEnum(TaskStatus, name="taskstatusenum"),
+        default=TaskStatus.todo,
+        nullable=False,
     )
     labels: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
 

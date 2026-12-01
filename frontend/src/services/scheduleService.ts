@@ -1,9 +1,9 @@
 import type {
-    TaskStatus,
     ScheduleCategory,
     ScheduleTask,
     TaskStats,
     ScheduleFilters,
+    TaskStatus,
 } from "../types/schedule.types";
 import api from "./api";
 
@@ -23,17 +23,29 @@ export interface TaskPayload {
     subtasks?: { title: string; is_completed?: boolean }[];
 }
 
+export interface SubtaskPayload {
+    title: string;
+    is_completed?: boolean;
+}
+
 export const scheduleService = {
+    // ========================
     // Categories
+    // ========================
     getCategories: async (): Promise<ScheduleCategory[]> => {
-        const { data } = await api.get("/schedule/categories");
+        const { data } = await api.get<ScheduleCategory[]>(
+            "/schedule/categories",
+        );
         return data;
     },
 
     createCategory: async (
         payload: CategoryPayload,
     ): Promise<ScheduleCategory> => {
-        const { data } = await api.post("/schedule/categories", payload);
+        const { data } = await api.post<ScheduleCategory>(
+            "/schedule/categories",
+            payload,
+        );
         return data;
     },
 
@@ -41,7 +53,10 @@ export const scheduleService = {
         id: string,
         payload: Partial<CategoryPayload>,
     ): Promise<ScheduleCategory> => {
-        const { data } = await api.put(`/schedule/categories/${id}`, payload);
+        const { data } = await api.put<ScheduleCategory>(
+            `/schedule/categories/${id}`,
+            payload,
+        );
         return data;
     },
 
@@ -49,19 +64,37 @@ export const scheduleService = {
         await api.delete(`/schedule/categories/${id}`);
     },
 
+    // ========================
     // Tasks
+    // ========================
     getTasks: async (filters?: ScheduleFilters): Promise<ScheduleTask[]> => {
-        const { data } = await api.get("/schedule/tasks", { params: filters });
+        const cleanParams = filters
+            ? Object.fromEntries(
+                  Object.entries(filters).filter(
+                      ([, value]) =>
+                          value !== undefined &&
+                          value !== null &&
+                          value !== "",
+                  ),
+              )
+            : undefined;
+
+        const { data } = await api.get<ScheduleTask[]>("/schedule/tasks", {
+            params: cleanParams,
+        });
         return data;
     },
 
     getStats: async (): Promise<TaskStats> => {
-        const { data } = await api.get("/schedule/stats");
+        const { data } = await api.get<TaskStats>("/schedule/stats");
         return data;
     },
 
     createTask: async (payload: TaskPayload): Promise<ScheduleTask> => {
-        const { data } = await api.post("/schedule/tasks", payload);
+        const { data } = await api.post<ScheduleTask>(
+            "/schedule/tasks",
+            payload,
+        );
         return data;
     },
 
@@ -69,7 +102,10 @@ export const scheduleService = {
         id: string,
         payload: Partial<TaskPayload>,
     ): Promise<ScheduleTask> => {
-        const { data } = await api.put(`/schedule/tasks/${id}`, payload);
+        const { data } = await api.put<ScheduleTask>(
+            `/schedule/tasks/${id}`,
+            payload,
+        );
         return data;
     },
 
@@ -77,12 +113,14 @@ export const scheduleService = {
         await api.delete(`/schedule/tasks/${id}`);
     },
 
+    // ========================
     // Subtasks / Checklist
+    // ========================
     createSubtask: async (
         taskId: string,
-        payload: { title: string; is_completed?: boolean },
-    ) => {
-        const { data } = await api.post(
+        payload: SubtaskPayload,
+    ): Promise<ScheduleTask> => {
+        const { data } = await api.post<ScheduleTask>(
             `/schedule/tasks/${taskId}/subtasks`,
             payload,
         );
@@ -90,13 +128,13 @@ export const scheduleService = {
     },
 
     toggleSubtask: async (
-        taskId: string,
+        _taskId: string,
         subtaskId: string,
-        is_completed: boolean,
-    ) => {
-        const { data } = await api.patch(
-            `/schedule/tasks/${taskId}/subtasks/${subtaskId}`,
-            { is_completed },
+        is_completed?: boolean,
+    ): Promise<ScheduleTask> => {
+        const { data } = await api.patch<ScheduleTask>(
+            `/schedule/subtasks/${subtaskId}/toggle`,
+            is_completed !== undefined ? { is_completed } : undefined,
         );
         return data;
     },

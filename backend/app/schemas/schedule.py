@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict
-from app.models.schedule import TaskStatusEnum
+from app.models.schedule import TaskStatus
 
 
 # --- Category ---
@@ -46,8 +46,8 @@ class SubtaskResponse(SubtaskBase):
 class TaskBase(BaseModel):
     title: str
     description: Optional[str] = None
-    status: TaskStatusEnum = TaskStatusEnum.todo
     category_id: Optional[UUID] = None
+    status: TaskStatus = TaskStatus.todo
     labels: List[str] = []
     start_time: datetime
     end_time: datetime
@@ -61,7 +61,7 @@ class TaskUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
     category_id: Optional[UUID] = None
-    status: Optional[str] = None
+    status: Optional[TaskStatus] = None
     labels: Optional[List[str]] = None
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None

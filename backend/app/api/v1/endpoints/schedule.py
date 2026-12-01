@@ -9,11 +9,12 @@ from sqlalchemy.orm import selectinload
 from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.models.user import User
-from app.models.schedule import ScheduleCategory, ScheduleTask, TaskSubtask, TaskStatusEnum
+from app.models.schedule import ScheduleCategory, ScheduleTask, TaskSubtask, TaskStatus
 from app.schemas.schedule import (
     CategoryCreate,
     CategoryUpdate,
     CategoryResponse,
+    SubtaskCreate,
     TaskCreate,
     TaskUpdate,
     TaskResponse,
@@ -88,9 +89,9 @@ async def get_task_stats(
 
     return TaskStatsResponse(
         total=len(statuses),
-        todo=sum(1 for s in statuses if s == TaskStatusEnum.todo),
-        in_progress=sum(1 for s in statuses if s == TaskStatusEnum.in_progress),
-        completed=sum(1 for s in statuses if s == TaskStatusEnum.completed),
+        todo=sum(1 for s in statuses if s == TaskStatus.todo),
+        in_progress=sum(1 for s in statuses if s == TaskStatus.in_progress),
+        completed=sum(1 for s in statuses if s == TaskStatus.completed),
     )
 
 
@@ -99,7 +100,7 @@ async def list_tasks(
     start_date: Optional[datetime] = Query(None),
     end_date: Optional[datetime] = Query(None),
     category_id: Optional[UUID] = Query(None),
-    status_filter: Optional[TaskStatusEnum] = Query(None, alias="status"),
+    status_filter: Optional[TaskStatus] = Query(None, alias="status"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -140,7 +141,6 @@ async def create_task(
     db.add(task)
     await db.commit()
 
-    # Reload dengan relasi agar response lengkap
     result = await db.execute(
         select(ScheduleTask)
         .options(selectinload(ScheduleTask.category), selectinload(ScheduleTask.subtasks))
@@ -204,6 +204,35 @@ async def delete_task(
     return None
 
 
+# ================= SUBTASKS / CHECKLIST =================
+@router.post("/tasks/{task_id}/subtasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
+async def create_subtask(
+    task_id: UUID,
+    payload: SubtaskCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(ScheduleTask).where(
+            ScheduleTask.id == task_id, ScheduleTask.user_id == current_user.id
+        )
+    )
+    task = result.scalar_one_or_none()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    sub = TaskSubtask(task_id=task.id, **payload.model_dump())
+    db.add(sub)
+    await db.commit()
+
+    task_res = await db.execute(
+        select(ScheduleTask)
+        .options(selectinload(ScheduleTask.category), selectinload(ScheduleTask.subtasks))
+        .where(ScheduleTask.id == task.id)
+    )
+    return task_res.scalar_one()
+
+
 @router.patch("/subtasks/{subtask_id}/toggle", response_model=TaskResponse)
 async def toggle_subtask(
     subtask_id: UUID,
@@ -228,3 +257,28 @@ async def toggle_subtask(
         .where(ScheduleTask.id == sub.task_id)
     )
     return task_res.scalar_one()
+
+
+@router.delete("/tasks/{task_id}/subtasks/{subtask_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_subtask(
+    task_id: UUID,
+    subtask_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(TaskSubtask)
+        .join(ScheduleTask)
+        .where(
+            TaskSubtask.id == subtask_id,
+            TaskSubtask.task_id == task_id,
+            ScheduleTask.user_id == current_user.id,
+        )
+    )
+    sub = result.scalar_one_or_none()
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subtask not found")
+
+    await db.delete(sub)
+    await db.commit()
+    return None

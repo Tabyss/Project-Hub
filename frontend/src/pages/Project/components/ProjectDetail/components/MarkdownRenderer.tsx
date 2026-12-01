@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 
 export const slugify = (text: string) =>
@@ -20,94 +20,136 @@ const getNodeText = (node: React.ReactNode): string => {
     return "";
 };
 
-const createHeading = (Tag: "h1" | "h2" | "h3", className: string) => {
-    return ({ children }: { children?: React.ReactNode }) => {
-        const id = slugify(getNodeText(children));
-        return (
-            <Tag id={id} className={className}>
-                {children}
-            </Tag>
-        );
-    };
-};
+export const createMarkdownComponents = () => {
+    const slugCounts = new Map<string, number>();
 
-export const markdownComponents = {
-    h1: createHeading(
-        "h1",
-        "text-2xl md:text-3xl font-extrabold text-ink tracking-tight mt-8 mb-4 border-b border-line pb-2",
-    ),
-    h2: createHeading(
-        "h2",
-        "text-xl md:text-2xl font-bold text-ink tracking-tight mt-6 mb-3 border-b border-line pb-1.5",
-    ),
-    h3: createHeading(
-        "h3",
-        "text-lg md:text-xl font-bold text-ink tracking-tight mt-5 mb-2",
-    ),
-    p: ({ children }: { children?: React.ReactNode }) => (
-        <p className="text-ink-muted leading-relaxed mb-4 text-base">
-            {children}
-        </p>
-    ),
-    strong: ({ children }: { children?: React.ReactNode }) => (
-        <strong className="font-bold text-ink">{children}</strong>
-    ),
-    em: ({ children }: { children?: React.ReactNode }) => (
-        <em className="italic text-ink">{children}</em>
-    ),
-    ul: ({ children }: { children?: React.ReactNode }) => (
-        <ul className="list-disc list-inside space-y-1.5 mb-4 text-ink-muted pl-2">
-            {children}
-        </ul>
-    ),
-    ol: ({ children }: { children?: React.ReactNode }) => (
-        <ol className="list-decimal list-inside space-y-1.5 mb-4 text-ink-muted pl-2">
-            {children}
-        </ol>
-    ),
-    li: ({ children }: { children?: React.ReactNode }) => (
-        <li className="leading-relaxed">{children}</li>
-    ),
-    blockquote: ({ children }: { children?: React.ReactNode }) => (
-        <blockquote className="border-l-4 border-coral bg-surface pl-4 py-2.5 my-4 rounded-r-xl text-ink-muted italic">
-            {children}
-        </blockquote>
-    ),
-    code: ({
-        inline,
-        children,
-    }: {
-        inline?: boolean;
-        children?: React.ReactNode;
-    }) => {
-        if (inline) {
+    const getUniqueSlug = (text: string) => {
+        const base = slugify(text) || "section";
+        const count = slugCounts.get(base) ?? 0;
+        slugCounts.set(base, count + 1);
+        return count === 0 ? base : `${base}-${count}`;
+    };
+
+    const createHeading = (Tag: "h1" | "h2" | "h3", className: string) => {
+        return ({ children }: { children?: React.ReactNode }) => {
+            const id = getUniqueSlug(getNodeText(children));
             return (
-                <code className="bg-surface text-coral font-mono text-sm px-1.5 py-0.5 rounded-md border border-line">
+                <Tag id={id} className={`${className} scroll-mt-28`}>
+                    {children}
+                </Tag>
+            );
+        };
+    };
+
+    return {
+        h1: createHeading("h1", "text-xl font-bold text-ink mt-5 mb-2"),
+        h2: createHeading(
+            "h2",
+            "text-lg font-bold text-ink mt-5 mb-2 pb-1 border-b border-line",
+        ),
+        h3: createHeading("h3", "text-base font-bold text-ink mt-4 mb-1.5"),
+        p: ({ children }: { children?: React.ReactNode }) => (
+            <p className="my-1.5 leading-relaxed">{children}</p>
+        ),
+        strong: ({ children }: { children?: React.ReactNode }) => (
+            <strong className="font-bold text-ink">{children}</strong>
+        ),
+        em: ({ children }: { children?: React.ReactNode }) => (
+            <em className="italic">{children}</em>
+        ),
+        ul: ({ children }: { children?: React.ReactNode }) => (
+            <ul className="list-disc pl-5 my-2 space-y-1">{children}</ul>
+        ),
+        ol: ({ children }: { children?: React.ReactNode }) => (
+            <ol className="list-decimal pl-5 my-2 space-y-1">{children}</ol>
+        ),
+        li: ({ children }: { children?: React.ReactNode }) => (
+            <li>{children}</li>
+        ),
+        blockquote: ({ children }: { children?: React.ReactNode }) => (
+            <blockquote className="border-l-3 border-coral pl-3.5 py-0.5 my-2.5 text-ink-muted italic">
+                {children}
+            </blockquote>
+        ),
+        // Fenced code block (``` ... ```)
+        pre: ({ children }: { children?: React.ReactNode }) => (
+            <pre className="bg-surface border border-line rounded-xl p-3.5 my-3 overflow-x-auto text-xs font-mono text-ink">
+                {children}
+            </pre>
+        ),
+        // Inline code (`...`) vs code di dalam <pre>
+        code: ({
+            className,
+            children,
+        }: {
+            className?: string;
+            children?: React.ReactNode;
+        }) => {
+            const isBlock = Boolean(className?.includes("language-"));
+            if (isBlock) {
+                return <code>{children}</code>;
+            }
+            return (
+                <code className="px-1.5 py-0.5 bg-surface border border-line rounded text-xs font-mono text-coral">
                     {children}
                 </code>
             );
-        }
-        return (
-            <pre className="bg-ink text-canvas p-4 rounded-2xl overflow-x-auto font-mono text-sm my-4 border border-line">
-                <code>{children}</code>
-            </pre>
-        );
-    },
-    a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
-        <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-coral font-medium hover:underline underline-offset-2 transition-colors"
-        >
-            {children}
-        </a>
-    ),
-    hr: () => <hr className="my-8 border-line" />,
+        },
+        a: ({
+            href,
+            children,
+        }: {
+            href?: string;
+            children?: React.ReactNode;
+        }) => (
+            <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-coral underline hover:opacity-80"
+            >
+                {children}
+            </a>
+        ),
+        hr: () => <hr className="my-4 border-line" />,
+    };
 };
 
+function normalizeMarkdown(raw: string): string {
+    if (!raw) return "";
+    let text = raw.trim();
+
+    // Hapus tanda kutip luar jika string tersimpan dalam format JSON stringified
+    if (
+        (text.startsWith('"') && text.endsWith('"')) ||
+        (text.startsWith("'") && text.endsWith("'"))
+    ) {
+        try {
+            text = JSON.parse(text);
+        } catch {
+            text = text.slice(1, -1);
+        }
+    }
+
+    // Ubah literal "\n" dan "\"" menjadi karakter baris baru dan kutip asli
+    return text.replace(/\\n/g, "\n").replace(/\\"/g, '"');
+}
+
 export default function MarkdownRenderer({ content }: { content: string }) {
+    const normalizedContent = useMemo(
+        () => normalizeMarkdown(content),
+        [content],
+    );
+    const components = useMemo(
+        () => createMarkdownComponents(),
+        [normalizedContent],
+    );
+
     return (
-        <ReactMarkdown components={markdownComponents}>{content}</ReactMarkdown>
+        <div className="text-sm text-ink">
+            <ReactMarkdown components={components}>
+                {normalizedContent}
+            </ReactMarkdown>
+        </div>
     );
 }
