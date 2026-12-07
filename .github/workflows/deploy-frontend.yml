@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths:
       - 'frontend/**'
+      - '.github/workflows/deploy-frontend.yml'
 
 permissions:
   contents: read
@@ -28,7 +29,8 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: ./frontend
+          file: ./frontend/Dockerfile
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/project-hub-frontend:latest
+          tags: ghcr.io/tabyss/project-hub-frontend:latest
           build-args: |
             VITE_API_BASE_URL=https://papi.thabys.my.id
