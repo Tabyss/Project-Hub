@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2, Repeat } from "lucide-react";
 import Modal from "../../../../components/common/Modal";
 import { DsButton } from "../../../DesignSystem/DesignSystemPage";
 import {
@@ -10,6 +10,7 @@ import type {
     ScheduleCategory,
     ScheduleTask,
     TaskStatus,
+    RepeatRule,
 } from "../../../../types/schedule.types";
 
 interface TaskFormModalProps {
@@ -17,6 +18,8 @@ interface TaskFormModalProps {
     onClose: () => void;
     categories: ScheduleCategory[];
     initialData?: ScheduleTask | null;
+    /** ISO string tanggal yang diklik di kalender (default jam 09:00) */
+    defaultDate?: string;
 }
 
 interface SubtaskDraft {
@@ -25,8 +28,13 @@ interface SubtaskDraft {
     is_completed: boolean;
 }
 
+type RepeatMode = "none" | "daily" | "weekdays" | "weekly" | "custom";
+
 const INPUT_CLASS =
     "w-full px-3.5 py-2 bg-canvas border border-line rounded-xl text-sm text-ink outline-none focus:border-coral";
+
+// Index 0 = Senin ... 6 = Minggu (sama dengan weekday() di Python)
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const toLocalDatetimeInput = (iso?: string) => {
     const d = iso ? new Date(iso) : new Date();
@@ -39,6 +47,7 @@ export default function TaskFormModal({
     onClose,
     categories,
     initialData,
+    defaultDate,
 }: TaskFormModalProps) {
     const createTask = useCreateTask();
     const updateTask = useUpdateTask();
@@ -53,6 +62,11 @@ export default function TaskFormModal({
     const [endTime, setEndTime] = useState("");
     const [subtasks, setSubtasks] = useState<SubtaskDraft[]>([]);
     const [newSubtask, setNewSubtask] = useState("");
+
+    // Repeat (hanya untuk task baru)
+    const [repeatMode, setRepeatMode] = useState<RepeatMode>("none");
+    const [repeatDays, setRepeatDays] = useState<number[]>([]);
+    const [repeatCount, setRepeatCount] = useState(7);
 
     useEffect(() => {
         if (initialData) {
@@ -71,19 +85,23 @@ export default function TaskFormModal({
                 })),
             );
         } else {
-            const now = new Date();
-            const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);
+            const base = defaultDate ? new Date(defaultDate) : new Date();
+            if (defaultDate) base.setHours(9, 0, 0, 0);
+            const oneHourLater = new Date(base.getTime() + 60 * 60 * 1000);
             setTitle("");
             setDescription("");
             setStatus("todo");
             setCategoryId(categories[0]?.id || "");
             setLabelsInput("");
-            setStartTime(toLocalDatetimeInput(now.toISOString()));
+            setStartTime(toLocalDatetimeInput(base.toISOString()));
             setEndTime(toLocalDatetimeInput(oneHourLater.toISOString()));
             setSubtasks([]);
         }
         setNewSubtask("");
-    }, [initialData, isOpen, categories]);
+        setRepeatMode("none");
+        setRepeatDays([]);
+        setRepeatCount(7);
+    }, [initialData, isOpen, categories, defaultDate]);
 
     const handleAddSubtask = () => {
         if (!newSubtask.trim()) return;
@@ -94,9 +112,56 @@ export default function TaskFormModal({
         setNewSubtask("");
     };
 
+    const toggleRepeatDay = (idx: number) =>
+        setRepeatDays((prev) =>
+            prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx],
+        );
+
+    const buildRepeat = (): RepeatRule | null => {
+        if (repeatMode === "none") return null;
+        const tz = -new Date().getTimezoneOffset();
+        const occurrences = Math.min(120, Math.max(2, repeatCount || 2));
+
+        if (repeatMode === "daily") {
+            return { frequency: "daily", occurrences, tz_offset_minutes: tz };
+        }
+        if (repeatMode === "weekly") {
+            return { frequency: "weekly", occurrences, tz_offset_minutes: tz };
+        }
+        if (repeatMode === "weekdays") {
+            return {
+                frequency: "custom",
+                days_of_week: [0, 1, 2, 3, 4],
+                occurrences,
+                tz_offset_minutes: tz,
+            };
+        }
+        return {
+            frequency: "custom",
+            days_of_week: [...repeatDays].sort(),
+            occurrences,
+            tz_offset_minutes: tz,
+        };
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!title.trim()) return;
+
+        const start = new Date(startTime);
+        const end = new Date(endTime);
+        if (end <= start) {
+            window.alert("Waktu selesai harus setelah waktu mulai.");
+            return;
+        }
+        if (
+            !initialData &&
+            repeatMode === "custom" &&
+            repeatDays.length === 0
+        ) {
+            window.alert("Pilih minimal satu hari untuk pengulangan.");
+            return;
+        }
 
         const payload = {
             title: title.trim(),
@@ -107,8 +172,8 @@ export default function TaskFormModal({
                 .split(",")
                 .map((s) => s.trim())
                 .filter(Boolean),
-            start_time: new Date(startTime).toISOString(),
-            end_time: new Date(endTime).toISOString(),
+            start_time: start.toISOString(),
+            end_time: end.toISOString(),
             subtasks: subtasks.map((s) => ({
                 title: s.title,
                 is_completed: s.is_completed,
@@ -121,7 +186,11 @@ export default function TaskFormModal({
                 { onSuccess: onClose },
             );
         } else {
-            createTask.mutate(payload, { onSuccess: onClose });
+            const createPayload = { ...payload, repeat: buildRepeat() };
+            createTask.mutate(
+                createPayload,
+                { onSuccess: onClose },
+            );
         }
     };
 
@@ -145,7 +214,7 @@ export default function TaskFormModal({
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
                         className={INPUT_CLASS}
-                        placeholder="Create component button web"
+                        placeholder="Upload konten / Belajar React"
                     />
                 </div>
 
@@ -212,6 +281,77 @@ export default function TaskFormModal({
                     </div>
                 </div>
 
+                {/* Repeat — hanya saat membuat task baru */}
+                {!initialData && (
+                    <div className="space-y-2.5 rounded-xl border border-line bg-surface/40 p-3">
+                        <div className="flex items-center gap-2">
+                            <Repeat size={14} className="text-coral" />
+                            <label className="text-xs font-semibold text-ink">
+                                Repeat
+                            </label>
+                        </div>
+
+                        <select
+                            value={repeatMode}
+                            onChange={(e) =>
+                                setRepeatMode(e.target.value as RepeatMode)
+                            }
+                            className={INPUT_CLASS}
+                        >
+                            <option value="none">Tidak berulang</option>
+                            <option value="daily">Setiap hari</option>
+                            <option value="weekdays">Senin – Jumat</option>
+                            <option value="weekly">Setiap minggu (hari yang sama)</option>
+                            <option value="custom">Pilih hari sendiri</option>
+                        </select>
+
+                        {repeatMode === "custom" && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {DAY_LABELS.map((label, idx) => {
+                                    const active = repeatDays.includes(idx);
+                                    return (
+                                        <button
+                                            key={label}
+                                            type="button"
+                                            onClick={() => toggleRepeatDay(idx)}
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                                                active
+                                                    ? "bg-coral text-white border-coral"
+                                                    : "bg-canvas text-ink-muted border-line hover:text-ink"
+                                            }`}
+                                        >
+                                            {label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {repeatMode !== "none" && (
+                            <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                <span>Total</span>
+                                <input
+                                    type="number"
+                                    min={2}
+                                    max={120}
+                                    value={repeatCount}
+                                    onChange={(e) =>
+                                        setRepeatCount(Number(e.target.value))
+                                    }
+                                    className="w-20 px-2.5 py-1.5 bg-canvas border border-line rounded-lg text-sm text-ink outline-none focus:border-coral"
+                                />
+                                <span>jadwal (termasuk yang pertama)</span>
+                            </div>
+                        )}
+
+                        <p className="text-[11px] text-ink-muted">
+                            Untuk belajar beberapa kali sehari, cukup buat
+                            beberapa task di hari yang sama (mis. 08:00, 13:00,
+                            19:00).
+                        </p>
+                    </div>
+                )}
+
                 <div>
                     <label className="block text-xs font-semibold text-ink mb-1">
                         Labels (Comma separated)
@@ -221,7 +361,7 @@ export default function TaskFormModal({
                         value={labelsInput}
                         onChange={(e) => setLabelsInput(e.target.value)}
                         className={INPUT_CLASS}
-                        placeholder="Urgent, Design System, UI"
+                        placeholder="Urgent, Content, Study"
                     />
                 </div>
 
@@ -297,6 +437,8 @@ export default function TaskFormModal({
                             <Loader2 className="animate-spin" size={16} />
                         ) : initialData ? (
                             "Save Changes"
+                        ) : repeatMode !== "none" ? (
+                            "Create Tasks"
                         ) : (
                             "Create Task"
                         )}

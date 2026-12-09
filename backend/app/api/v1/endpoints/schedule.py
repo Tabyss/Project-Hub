@@ -1,5 +1,5 @@
-from datetime import datetime
-from typing import List, Optional
+from datetime import datetime, timedelta
+from typing import List, Optional, Tuple
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from app.schemas.schedule import (
     CategoryCreate,
     CategoryUpdate,
     CategoryResponse,
+    RepeatRule,
     SubtaskCreate,
     TaskCreate,
     TaskUpdate,
@@ -22,6 +23,37 @@ from app.schemas.schedule import (
 )
 
 router = APIRouter()
+
+
+def build_occurrences(
+    start: datetime, end: datetime, rule: Optional[RepeatRule]
+) -> List[Tuple[datetime, datetime]]:
+    """Hasilkan daftar (start, end) sesuai aturan repeat. Tanpa rule -> satu jadwal."""
+    if rule is None:
+        return [(start, end)]
+
+    duration = end - start
+    # Hitung hari berdasarkan waktu lokal pengguna, bukan UTC
+    local_start = start + timedelta(minutes=rule.tz_offset_minutes)
+
+    result: List[Tuple[datetime, datetime]] = []
+    for offset_days in range(0, 730):  # batas pengaman 2 tahun
+        if len(result) >= rule.occurrences:
+            break
+
+        local_day = local_start + timedelta(days=offset_days)
+        if rule.frequency == "daily":
+            match = True
+        elif rule.frequency == "weekly":
+            match = offset_days % 7 == 0
+        else:  # custom
+            match = local_day.weekday() in rule.days_of_week
+
+        if match:
+            s = start + timedelta(days=offset_days)
+            result.append((s, s + duration))
+
+    return result
 
 
 # ================= CATEGORIES =================
@@ -133,18 +165,31 @@ async def create_task(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    data = payload.model_dump(exclude={"subtasks"})
-    task = ScheduleTask(**data, user_id=current_user.id)
-    for sub in payload.subtasks:
-        task.subtasks.append(TaskSubtask(**sub.model_dump()))
+    if payload.end_time <= payload.start_time:
+        raise HTTPException(status_code=422, detail="end_time must be after start_time")
 
-    db.add(task)
+    data = payload.model_dump(exclude={"subtasks", "repeat"})
+    occurrences = build_occurrences(payload.start_time, payload.end_time, payload.repeat)
+
+    created: List[ScheduleTask] = []
+    for s, e in occurrences:
+        task = ScheduleTask(
+            **{**data, "start_time": s, "end_time": e}, user_id=current_user.id
+        )
+        # Setiap jadwal hasil repeat mendapat checklist sendiri (fresh, belum selesai)
+        for sub in payload.subtasks:
+            task.subtasks.append(TaskSubtask(**sub.model_dump()))
+        db.add(task)
+        created.append(task)
+
+    await db.flush()
+    first_id = created[0].id
     await db.commit()
 
     result = await db.execute(
         select(ScheduleTask)
         .options(selectinload(ScheduleTask.category), selectinload(ScheduleTask.subtasks))
-        .where(ScheduleTask.id == task.id)
+        .where(ScheduleTask.id == first_id)
     )
     return result.scalar_one()
 

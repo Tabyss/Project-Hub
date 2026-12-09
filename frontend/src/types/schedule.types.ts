@@ -43,3 +43,10 @@ export interface ScheduleFilters {
   category_id?: string | null;
   status?: TaskStatus | null;
 }
+
+export interface RepeatRule {
+    frequency: "daily" | "weekly" | "custom";
+    days_of_week?: number[];
+    occurrences: number;
+    tz_offset_minutes: number;
+}
